@@ -6,10 +6,10 @@ var BILL_CATS=["Rent","Utilities","Insurance","Road tax","MOT","PCN / fine","HMR
 var OUT_CATS=BILL_CATS.concat(["Stock","Fuel","Food","Household","Wages paid"]);
 var IN_CATS=["Sales","Wages","Other income"];
 var REPEATS=[["none","One-off"],["weekly","Every week"],["monthly","Every month"],["quarterly","Every 3 months"],["yearly","Every year"]];
-var MODULES=[["bills","Bills and deadlines","Rent, insurance, road tax, fines and anything with a due date"],["money","Money","Income, spending and what is left each month"],["diary","Diary","Appointments, jobs, tasks and notes"],["loans","Private loans","Money you have borrowed or lent. Only you can see it"],["ibadah","Ibadah","Daily prayers, Quran, a good deed, and Friday reminders"]];
+var MODULES=[["bills","Bills and deadlines","Rent, insurance, road tax, fines and anything with a due date"],["money","Money","Income, spending and what is left each month"],["diary","Diary","Appointments, jobs, tasks and notes"],["cash","Cash book","Cash received and paid out for each business, and what you should still be holding"],["loans","Private loans","Money you have borrowed or lent. Only you can see it"],["ibadah","Ibadah","Daily prayers, Quran, a good deed, and Friday reminders"]];
 var DEFAULT_HABITS=[{id:"fajr",name:"Fajr"},{id:"dhuhr",name:"Dhuhr"},{id:"asr",name:"Asr"},{id:"maghrib",name:"Maghrib"},{id:"isha",name:"Isha"},{id:"quran",name:"Quran recitation"},{id:"good-deed",name:"A good deed"},{id:"kahf",name:"Surah Al-Kahf",days:[5]},{id:"sadaqah",name:"Sadaqah",days:[5]}];
 
-var S={bills:[],txns:[],diary:[],priv:[],db:null,uid:null,view:"today",
+var S={bills:[],txns:[],diary:[],priv:[],cash:[],cashBiz:"All",cashMonth:first(new Date()),db:null,uid:null,view:"today",
   moneyMonth:first(new Date()),calMonth:first(new Date()),selDay:iso(new Date()),scope:"All",billFilter:"open"};
 var queues={};
 
@@ -79,7 +79,7 @@ function remove(c,id){
 }
 function onWriteError(){toast(T("That change could not be saved. Check your connection, then make the change again."))}
 async function loadAll(){
-  var fresh={bills:[],txns:[],diary:[],priv:[]},from=0,bad=0;
+  var fresh={bills:[],txns:[],diary:[],priv:[],cash:[]},from=0,bad=0;
   for(;;){
     var r=await sb.from("items").select("blob").eq("user_id",S.uid).order("key").range(from,from+999);
     if(r.error)throw r.error;
@@ -88,7 +88,7 @@ async function loadAll(){
     }
     if(r.data.length<1000)break;from+=1000;
   }
-  S.bills=fresh.bills;S.txns=fresh.txns;S.diary=fresh.diary;S.priv=fresh.priv;
+  S.bills=fresh.bills;S.txns=fresh.txns;S.diary=fresh.diary;S.priv=fresh.priv;S.cash=fresh.cash;
   note(bad?T("{n} saved entries could not be read on this device.",{n:bad}):"");
 }
 function strip(o){var c={};Object.keys(o).forEach(function(k){if(k!=="id"&&k!=="_priv"&&o[k]!==undefined)c[k]=o[k]});return c}
@@ -154,6 +154,64 @@ function viewLoans(){
     '<p style="color:var(--muted);font-size:13px;margin:0">'+T("Loans are encrypted on your device like everything else, and they are kept out of your Money totals.")+'</p></section>';
   return h;
 }
+/* ---------- cash book ---------- */
+function cashBizList(){var seen={},out=[];S.cash.forEach(function(x){var b=(x.biz||"").trim();if(b&&!seen[b.toLowerCase()]){seen[b.toLowerCase()]=1;out.push(b)}});return out.sort()}
+function cashWhoList(){var seen={},out=[];S.cash.forEach(function(x){var w=(x.who||"").trim();if(w&&!seen[w.toLowerCase()]){seen[w.toLowerCase()]=1;out.push(w)}});return out.sort()}
+function sameBiz(x,b){return b==="All"||(x.biz||"").trim().toLowerCase()===b.toLowerCase()}
+function cashTotals(b){var t={inn:0,out:0,owe:0};S.cash.forEach(function(x){if(!sameBiz(x,b))return;var a=+x.amount||0;if(x.type==="in")t.inn+=a;else if(x.type==="owe")t.owe+=a;else t.out+=a});t.hand=t.inn-t.out;return t}
+function cashRow(x){
+  var title=x.who||x.what||T(x.type==="in"?"Cash received":x.type==="owe"?"I owe (not paid yet)":"Paid out");
+  var sub=[fmtDate(x.date),esc(x.biz||"")];if(x.who&&x.what)sub.push(esc(x.what));
+  return'<div class="row '+(x.type==="owe"?"warn":"")+'">'+badge(x.type==="in"?"plus":x.type==="owe"?"alert":"wallet")+
+    '<button class="main" data-act="edit-cash" data-id="'+esc(x.id)+'"><span class="t">'+esc(title)+'</span><span class="s">'+sub.filter(Boolean).join(" · ")+'</span>'+
+    (x.type==="owe"?'<span><span class="pill warn">'+T("Not paid yet")+'</span></span>':'')+'</button>'+
+    '<div class="rcol"><span class="amt '+(x.type==="in"?"in":"")+'">'+(x.type==="in"?"+":x.type==="owe"?"":"-")+money(x.amount)+'</span>'+
+    (x.type==="owe"?'<button class="btn small" data-act="settle-cash" data-id="'+esc(x.id)+'">'+T("Paid now")+'</button>':'')+'</div></div>';
+}
+function cashTile(label,t){
+  return'<div class="tile'+(t.hand<0?" crit":"")+'"><span class="k">'+esc(label)+'</span><span class="v">'+money(t.hand)+'</span><span class="n">'+(t.hand<0?T("You have paid out more than you received"):T("Cash you should be holding"))+'</span></div>';
+}
+function viewCash(){
+  var biz=cashBizList(),b=S.cashBiz;if(b!=="All"&&biz.indexOf(b)<0)b=S.cashBiz="All";
+  var t=cashTotals(b),m=S.cashMonth;
+  var h='<section class="sec"><div class="sec-head"><h2>'+T("Cash book")+'</h2></div>';
+  if(!S.cash.length)return h+'<div class="list">'+emptyState("wallet",T("No cash entries yet"),T("Record cash you receive and every payout, with the business it belongs to, so you always know what you should be holding."),"add-cash",T("Cash received"),' data-type="in"')+'</div></section>';
+  h+='<div class="chips">'+["All"].concat(biz).map(function(x){return'<button class="chip" aria-pressed="'+(b===x)+'" data-act="cash-biz" data-s="'+esc(x)+'">'+esc(x==="All"?T("All businesses"):x)+'</button>'}).join("")+'</div>';
+  h+='<div class="tiles two">'+cashTile(b==="All"?T("Cash in hand"):b,t)+
+    '<div class="tile'+(t.owe?" crit":"")+'"><span class="k">'+T("I still owe")+'</span><span class="v">'+money(t.owe)+'</span><span class="n">'+(t.owe?T("Not paid yet"):T("Nothing owed"))+'</span></div></div>';
+  if(b==="All"&&biz.length>1)h+='<div class="list">'+biz.map(function(x){var bt=cashTotals(x);
+    return'<div class="row '+(bt.hand<0?"crit":"")+'">'+badge("building")+'<button class="main" data-act="cash-biz" data-s="'+esc(x)+'"><span class="t">'+esc(x)+'</span><span class="s">'+T("Received")+" "+money(bt.inn)+" · "+T("Paid out")+" "+money(bt.out)+(bt.owe?" · "+T("I still owe")+" "+money(bt.owe):"")+'</span></button><div class="rcol"><span class="amt">'+money(bt.hand)+'</span></div></div>'}).join("")+'</div>';
+  h+='<div class="actions"><button class="btn" data-act="add-cash" data-type="out">'+T("Paid out")+'</button><button class="btn ghost" data-act="add-cash" data-type="in">'+T("Cash received")+'</button><button class="btn ghost" data-act="add-cash" data-type="owe">'+T("I owe")+'</button></div></section>';
+  var owed=S.cash.filter(function(x){return x.type==="owe"&&sameBiz(x,b)}).sort(function(a,c){return a.date<c.date?-1:1});
+  if(owed.length)h+='<section class="sec"><div class="sec-head"><h2>'+T("Still to pay")+'</h2><span class="pill warn">'+money(t.owe)+'</span></div><div class="list">'+owed.map(cashRow).join("")+'</div></section>';
+  var rows=S.cash.filter(function(x){return x.type!=="owe"&&sameBiz(x,b)&&inMonth(x.date,m)}).sort(function(a,c){return a.date<c.date?1:a.date>c.date?-1:0});
+  var mi=0,mo=0,who={};rows.forEach(function(x){var a=+x.amount||0;if(x.type==="in")mi+=a;else{mo+=a;var k=x.who||x.what||T("Other");who[k]=(who[k]||0)+a}});
+  h+='<section class="sec"><div class="sec-head"><h2>'+T("Day by day")+'</h2><div class="monthnav"><button class="iconbtn" data-act="cash-prev" aria-label="'+T("Previous month")+'">‹</button><b>'+esc(monthLabel(m))+'</b><button class="iconbtn" data-act="cash-next" aria-label="'+T("Next month")+'">›</button></div></div>'+
+    '<div class="tiles two"><div class="tile"><span class="k">'+T("Received")+'</span><span class="v">'+money(mi)+'</span></div><div class="tile"><span class="k">'+T("Paid out")+'</span><span class="v">'+money(mo)+'</span></div></div>';
+  if(rows.length){var day="",list="";rows.forEach(function(x){
+      if(x.date!==day){day=x.date;var dt=0;rows.forEach(function(y){if(y.date===day&&y.type!=="in")dt+=+y.amount||0});
+        list+='<div class="row dayhead"><div class="main"><span class="s">'+esc(fmtDate(day,true))+'</span></div><span class="s">'+T("Paid out")+" "+money(dt)+'</span></div>'}
+      list+=cashRow(x)});
+    h+='<div class="list">'+list+'</div>';
+  }else h+='<div class="list"><div class="empty">'+T("Nothing recorded for this month.")+'</div></div>';
+  h+='</section>';
+  var wl=Object.keys(who).map(function(k){return[k,who[k]]}).sort(function(a,c){return c[1]-a[1]}).slice(0,8);
+  if(wl.length)h+='<section class="sec"><h2>'+T("Where the cash went")+'</h2><div class="list">'+wl.map(function(w){return'<div class="row">'+badge("users")+'<div class="main"><span class="t">'+esc(w[0])+'</span></div><span class="amt">'+money(w[1])+'</span></div>'}).join("")+'</div></section>';
+  return h;
+}
+function cashForm(x,type){
+  var isNew=!x;x=x||{type:type||"out",amount:"",biz:S.cashBiz==="All"?(cashBizList().length===1?cashBizList()[0]:""):S.cashBiz,who:"",what:"",date:today()};
+  openSheet(isNew?T("Add cash entry"):T("Edit cash entry"),[
+    {id:"type",label:T("What happened"),type:"select",options:[["out",T("Paid out")],["in",T("Cash received")],["owe",T("I owe (not paid yet)")]]},
+    {id:"amount",label:"Amount",type:"number",required:true},
+    {id:"biz",label:T("Which business"),type:"text",list:cashBizList(),required:true},
+    {id:"who",label:T("Who (paid to or received from)"),type:"text",list:cashWhoList()},
+    {id:"what",label:T("What for"),type:"text"},
+    {id:"date",label:"Date",type:"date",required:true}
+  ],x,function(o){var rec=Object.assign(strip(x),o);save("cash",isNew?newId():x.id,rec)},
+  isNew?null:function(){remove("cash",x.id)});
+}
+
 /* ---------- icons, empty states, charts ---------- */
 var ICONS={home:"M4 11l8-7 8 7v9H4z M10 20v-6h4v6",bolt:"M13 3L5 14h6l-1 7 8-11h-6z",shield:"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
   car:"M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16M4 16h16v3H4z M7.5 19v1.5M16.5 19v1.5",wrench:"M15 6a4 4 0 0 0-5 5l-6 6 2 2 6-6a4 4 0 0 0 5-5l-2.5 2.5-2-2z",
@@ -167,7 +225,7 @@ var ICONS={home:"M4 11l8-7 8 7v9H4z M10 20v-6h4v6",bolt:"M13 3L5 14h6l-1 7 8-11h
   lock:"M5 13a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 11V8a4 4 0 0 1 8 0v3",moon:"M19 14a8 8 0 1 1-9-10 6.5 6.5 0 0 0 9 10z",
   sliders:"M4 7h10M18 7h2M4 17h2M10 17h10 M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0",bell:"M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0"};
 var CAT_ICON={"Rent":"home","Utilities":"bolt","Insurance":"shield","Road tax":"car","MOT":"wrench","PCN / fine":"alert","HMRC":"bank","Council tax":"building","Loan / finance":"coins","Subscription":"repeat","Other":"dot","Stock":"box","Fuel":"drop","Food":"food","Household":"basket","Wages paid":"users","Sales":"tag","Wages":"wallet","Other income":"plus","Vehicle tax":"car","Vehicle test":"wrench","Fine":"alert","Tax":"bank"};
-var MOD_ICON={bills:"receipt",money:"chart",diary:"calendar",loans:"lock",ibadah:"moon"};
+var MOD_ICON={bills:"receipt",money:"chart",diary:"calendar",cash:"wallet",loans:"lock",ibadah:"moon"};
 function icon(n){return'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="'+(ICONS[n]||ICONS.dot)+'"/></svg>'}
 function badge(n,cls){return'<span class="badge '+(cls||"")+'">'+icon(n)+'</span>'}
 function emptyState(ic,title,text,act,label,attrs){return'<div class="estate">'+badge(ic,"big")+'<b>'+esc(title)+'</b><span>'+esc(text)+'</span>'+(act?'<button class="btn small" data-act="'+act+'"'+(attrs||"")+'>'+esc(label)+'</button>':'')+'</div>'}
@@ -247,6 +305,9 @@ function viewToday(){
     var tm=entriesOn(addDays(t,1));
     if(tm.length)h+='<section class="sec"><h2>'+T("Tomorrow")+'</h2><div class="list">'+tm.map(function(e){return entryRow(e)}).join("")+'</div></section>';
   }
+  if(has("cash")&&S.cash.length){var cb=cashBizList(),ct=cashTotals("All");
+    h+='<section class="sec"><div class="sec-head"><h2>'+T("Cash in hand")+'</h2><a class="btn small ghost" href="#cash" style="text-decoration:none;display:inline-flex;align-items:center">'+T("Cash book")+'</a></div><div class="list">'+
+      cb.map(function(x){var bt=cashTotals(x);return'<div class="row '+(bt.hand<0?"crit":"")+'">'+badge("building")+'<div class="main"><span class="t">'+esc(x)+'</span>'+(bt.owe?'<span class="s">'+T("I still owe")+" "+money(bt.owe)+'</span>':'')+'</div><span class="amt">'+money(bt.hand)+'</span></div>'}).join("")+'</div></section>'}
   if(has("ibadah"))h+=checklist(t);
   return h;
 }
@@ -318,7 +379,7 @@ function render(){
   if(setup){$("view").innerHTML=viewSetup();return}
   var v=S.view;if(v!=="today"&&!has(v))v="today";
   document.querySelectorAll("nav.tabs a").forEach(function(a){a.style.display=(a.dataset.v==="today"||has(a.dataset.v))?"":"none"});
-  $("view").innerHTML=v==="bills"?viewBills():v==="money"?viewMoney():v==="diary"?viewDiary():v==="loans"?viewLoans():viewToday();
+  $("view").innerHTML=v==="bills"?viewBills():v==="money"?viewMoney():v==="diary"?viewDiary():v==="loans"?viewLoans():v==="cash"?viewCash():viewToday();
   if(S.pop){var pe=$("view").querySelector('[data-act="'+S.pop.a+'"][data-id="'+CSS.escape(S.pop.id)+'"][aria-pressed="true"]');if(pe)pe.classList.add("pop");S.pop=null}
   $("view").style.cssText="display:flex;flex-direction:column;gap:22px";
   document.querySelectorAll("nav.tabs a").forEach(function(a){a.classList.toggle("on",a.dataset.v===v)});
@@ -487,6 +548,11 @@ $("view").addEventListener("click",function(e){
     var rec={kind:"settings",modules:list,country:$("set-country")?$("set-country").value:country()[0]};S.pickCountry=null;S.priv=S.priv.filter(function(x){return x.id!=="settings"}).concat([Object.assign({id:"settings"},rec)]);
     S.editMods=false;S.pick=null;save("priv","settings",rec);render();window.scrollTo(0,0)}
   else if(a==="edit-habits")habitsForm();
+  else if(a==="add-cash")cashForm(null,b.dataset.type);
+  else if(a==="edit-cash"){var cx=S.cash.find(function(x){return x.id===id});if(cx)cashForm(cx)}
+  else if(a==="settle-cash"){var so=S.cash.find(function(x){return x.id===id});if(so){var sr=strip(so);sr.type="out";sr.owedSince=so.date;sr.date=today();save("cash",so.id,sr);toast(T("Marked as paid from cash today."))}}
+  else if(a==="cash-biz"){S.cashBiz=b.dataset.s;render()}
+  else if(a==="cash-prev"||a==="cash-next"){S.cashMonth=new Date(S.cashMonth.getFullYear(),S.cashMonth.getMonth()+(a==="cash-next"?1:-1),1);render()}
   else if(a==="add-loan")loanForm();
   else if(a==="edit-loan"||a==="pay-loan"){var ln=loans().find(function(x){return x.id===id});if(!ln)return;if(a==="edit-loan")loanForm(ln);else loanPayForm(ln)}
   else if(a==="day-note")noteForm(b.dataset.date);
@@ -504,7 +570,7 @@ document.addEventListener("pointerdown",function(e){
 });
 
 /* ---------- routing ---------- */
-function route(){var h=(location.hash||"").replace("#","");S.view=["today","bills","money","diary","loans"].indexOf(h)>=0?h:"today";render();window.scrollTo(0,0);var v=$("view");v.classList.remove("enter");void v.offsetWidth;v.classList.add("enter")}
+function route(){var h=(location.hash||"").replace("#","");S.view=["today","bills","money","diary","cash","loans"].indexOf(h)>=0?h:"today";render();window.scrollTo(0,0);var v=$("view");v.classList.remove("enter");void v.offsetWidth;v.classList.add("enter")}
 window.addEventListener("hashchange",route);
 
 /* ---------- accounts ---------- */
@@ -564,7 +630,7 @@ function theme(){var t=remembered("tadbir-theme");return t==="light"||t==="dark"
 function applyTheme(){var t=theme(),el=document.documentElement;if(t==="auto")el.removeAttribute("data-theme");else el.setAttribute("data-theme",t);
   var dark=t==="dark"||(t==="auto"&&window.matchMedia("(prefers-color-scheme:dark)").matches),m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",dark?"#04140e":"#06281e")}
 function remembered(k){try{return localStorage.getItem(k)}catch(e){return null}}
-function lock(){K=null;S.uid=null;S.unlocked=false;S.privLoaded=false;S.bills=[];S.txns=[];S.diary=[];S.priv=[];S.editMods=false;S.pick=null;S.screen="signin";note("");render()}
+function lock(){K=null;S.uid=null;S.unlocked=false;S.privLoaded=false;S.bills=[];S.txns=[];S.diary=[];S.priv=[];S.cash=[];S.editMods=false;S.pick=null;S.screen="signin";note("");render()}
 $("view").addEventListener("submit",async function(e){
   var f=e.target.closest("form[data-form]");if(!f)return;e.preventDefault();
   var kind=f.dataset.form,btn=f.querySelector("button[type=submit]");
@@ -624,7 +690,7 @@ $("view").addEventListener("click",async function(e){
   else if(a==="code-saved"){S.recoveryCode=null;S.screen=null;render()}
   else if(a==="sign-out"){if(sb)await sb.auth.signOut();lock()}
   else if(a==="export"){
-    var blob=new Blob([JSON.stringify({exported:new Date().toISOString(),bills:S.bills,money:S.txns,diary:S.diary,private:S.priv},null,2)],{type:"application/json"});
+    var blob=new Blob([JSON.stringify({exported:new Date().toISOString(),bills:S.bills,money:S.txns,diary:S.diary,cash:S.cash,private:S.priv},null,2)],{type:"application/json"});
     var link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download="tadbir-export-"+today()+".json";document.body.appendChild(link);link.click();link.remove();
   }
   else if(a==="delete-account"){

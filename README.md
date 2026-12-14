@@ -28,6 +28,13 @@ Supabase, but **everything a user enters is encrypted on their own device before
 
 Code: `js/crypto.js` (encryption), `js/app.js` (app and accounts), `supabase/migrations` (database).
 
+## Cash book
+
+An optional section for people who handle cash for one or more businesses. Each entry is cash received,
+cash paid out, or an amount owed but not yet paid, tagged with the business, who it went to and what for.
+It shows the cash that should still be in hand per business, what is still owed, a day-by-day list and
+where the cash went. Cash entries are separate from the Money section and are not counted there.
+
 ## Languages and countries
 
 The interface is available in English, Pashto, Dari (Afghan Persian), Arabic and Urdu, with right-to-left layout
