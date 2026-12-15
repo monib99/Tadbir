@@ -28,6 +28,13 @@ Supabase, but **everything a user enters is encrypted on their own device before
 
 Code: `js/crypto.js` (encryption), `js/app.js` (app and accounts), `supabase/migrations` (database).
 
+## Accounts in Money
+
+Every Money entry and every bill belongs to an account: Personal, or a business the user has added. The
+Money page shows a card per account with money in, money spent and what is left across all time, so
+spending is deducted from the right business. An account can be added from the page or typed in while
+adding an entry.
+
 ## Business money
 
 An optional section for people who run more than one business. Each business gets its own card on one

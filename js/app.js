@@ -14,7 +14,7 @@ var S={bills:[],txns:[],diary:[],priv:[],cash:[],cashBiz:"All",cashMonth:first(n
 var queues={};
 
 /* ---------- language and country ---------- */
-var VERSION="1.8",VERSION_DATE="2026-12-15"; /* keep in step with version.json and the ?v= on the script tags in index.html */
+var VERSION="1.9",VERSION_DATE="2026-12-15"; /* keep in step with version.json and the ?v= on the script tags in index.html */
 var ALL_LANGS=[["en","English"],["ps","پښتو"],["fa","دری"],["ar","العربية"],["ur","اردو"]];
 var LANGS=[ALL_LANGS[0]]; /* English only for now. Use ALL_LANGS here to bring the others back. */
 var RTL={ps:1,fa:1,ar:1,ur:1};
@@ -150,7 +150,16 @@ function entries(){
   return a;
 }
 function entriesOn(d){return entries().filter(function(e){return e.date===d}).sort(function(a,b){return(a.time||"99")<(b.time||"99")?-1:1})}
-function scopes(){var s={Personal:1,Business:1};S.bills.concat(S.txns).forEach(function(x){if(x.scope)s[x.scope]=1});return Object.keys(s)}
+function scopes(){var seen={},out=[],st=settings();
+  ["Personal"].concat((st&&st.businesses)||[],S.bills.concat(S.txns).map(function(x){return x.scope})).forEach(function(n){var b=(n||"").trim();if(b&&!seen[b.toLowerCase()]){seen[b.toLowerCase()]=1;out.push(b)}});return out}
+function acctTotals(name){var t={inn:0,out:0,n:0};S.txns.forEach(function(x){if((x.scope||"Personal")!==name)return;t.n++;var a=+x.amount||0;if(x.type==="in")t.inn+=a;else t.out+=a});t.left=t.inn-t.out;return t}
+function acctCard(name){
+  var t=acctTotals(name);
+  return'<div class="list bizcard"><div class="bizhead'+(t.left<0?" neg":"")+'">'+
+    '<button class="main" data-act="scope" data-s="'+esc(name)+'"><span class="t">'+esc(T(name))+'</span><span class="s">'+T("Left")+'</span><span class="bizleft" data-count="'+t.left+'">'+money(t.left)+'</span></button>'+
+    '<div class="bizsum"><div><b>'+money(t.inn)+'</b><span>'+T("Money in")+'</span></div><div><b>'+money(t.out)+'</b><span>'+T("Spent")+'</span></div></div>'+
+    '<div class="actions"><button class="btn small" data-act="add-txn" data-type="in" data-scope="'+esc(name)+'">+ '+T("Money in")+'</button><button class="btn small ghost" data-act="add-txn" data-type="out" data-scope="'+esc(name)+'">− '+T("Spent")+'</button></div></div></div>';
+}
 
 function loans(){return S.priv.filter(function(x){return x.kind==="loan"})}
 function loanPaid(l){return(l.payments||[]).reduce(function(s,p){return s+(+p.amount||0)},0)}
@@ -245,9 +254,9 @@ function cashForm(x,type,biz){
   isNew?null:function(){remove("cash",x.id)});
 }
 function bizForm(){
-  openSheet(T("Add a business"),[{id:"name",label:T("Business name"),type:"text",required:true}],{name:""},function(o){
+  openSheet(T("Add an account"),[{id:"name",label:T("Account or business name"),type:"text",required:true}],{name:""},function(o){
     var st=settings(),list=((st&&st.businesses)||[]).slice();
-    if(cashBizList().some(function(n){return n.toLowerCase()===o.name.toLowerCase()})){toast(T("You already have a business with that name."));return}
+    if(cashBizList().concat(scopes()).some(function(n){return n.toLowerCase()===o.name.toLowerCase()})){toast(T("You already have an account with that name."));return}
     list.push(o.name);
     save("priv","settings",Object.assign({kind:"settings",modules:mods()},strip(st||{}),{businesses:list}));
   });
@@ -382,8 +391,12 @@ function viewMoney(){
   var inn=0,out=0,cats={};
   tx.forEach(function(x){var a=+x.amount||0;if(x.type==="in")inn+=a;else{out+=a;cats[x.category||"Other"]=(cats[x.category||"Other"]||0)+a}});
   var cl=Object.keys(cats).map(function(k){return[k,cats[k]]}).sort(function(a,b){return b[1]-a[1]}),max=cl.length?cl[0][1]:1;
-  var h='<section class="sec"><div class="sec-head"><h2>'+T("Money")+'</h2><div class="monthnav"><button class="iconbtn" data-act="money-prev" aria-label="'+T("Previous month")+'">‹</button><b>'+esc(monthLabel(m))+'</b><button class="iconbtn" data-act="money-next" aria-label="'+T("Next month")+'">›</button></div></div>'+
-    '<div class="chips">'+["All"].concat(sc).map(function(s){return'<button class="chip" aria-pressed="'+(S.scope===s)+'" data-act="scope" data-s="'+esc(s)+'">'+esc(T(s))+'</button>'}).join("")+'</div>'+
+  var st0=settings(),named=((st0&&st0.businesses)||[]).map(function(n){return n.toLowerCase()});
+  var accts=S.scope==="All"?sc.filter(function(n){return acctTotals(n).n>0||named.indexOf(n.toLowerCase())>=0}):[S.scope];
+  var h='<section class="sec"><div class="sec-head"><h2>'+T("Money")+'</h2><button class="btn small ghost" data-act="add-biz">'+T("Add an account")+'</button></div>'+
+    '<div class="chips">'+["All"].concat(sc).map(function(s){return'<button class="chip" aria-pressed="'+(S.scope===s)+'" data-act="scope" data-s="'+esc(s)+'">'+esc(s==="All"?T("All accounts"):T(s))+'</button>'}).join("")+'</div>'+
+    (accts.length?accts.map(acctCard).join(""):'<p class="lead">'+T("Add an account for each business. Money you put in and money you spend is then recorded against that account, and you always see what is left in it.")+'</p>')+'</section>';
+  h+='<section class="sec"><div class="sec-head"><h2>'+T("This month")+'</h2><div class="monthnav"><button class="iconbtn" data-act="money-prev" aria-label="'+T("Previous month")+'">‹</button><b>'+esc(monthLabel(m))+'</b><button class="iconbtn" data-act="money-next" aria-label="'+T("Next month")+'">›</button></div></div>'+
     '<div class="tiles"><div class="tile"><span class="k">'+T("In")+'</span><span class="v">'+money(inn)+'</span></div><div class="tile"><span class="k">'+T("Out")+'</span><span class="v">'+money(out)+'</span></div>'+
     '<div class="tile wide'+(inn-out<0?" crit":"")+'"><span class="k">'+T("Left over")+'</span><span class="v">'+money(inn-out)+'</span><span class="n">'+(inn?T("{n}% of income",{n:Math.round(100*(inn-out)/inn)}):T("Add your income to see what you keep"))+'</span></div></div>'+
     '<div class="actions"><button class="btn" data-act="add-txn" data-type="in">'+T("Add income")+'</button><button class="btn ghost" data-act="add-txn" data-type="out">'+T("Add spending")+'</button></div></section>';
@@ -479,7 +492,7 @@ function billForm(b){
     {id:"due",label:T("Due date"),type:"date",required:true},
     {id:"repeat",label:T("How often"),type:"select",options:REPEATS},
     {id:"category",label:"Type",type:"select",options:billCats()},
-    {id:"scope",label:T("Personal or which business"),type:"text",list:scopes()},
+    {id:"scope",label:T("Which account"),type:"select",options:scopes().indexOf(b.scope||"Personal")<0?scopes().concat([b.scope]):scopes()},
     {id:"notes",label:T("Notes (reference number, vehicle reg, how to pay)"),type:"textarea"}
   ],b,function(o){
     var rec=Object.assign(strip(b),o);if(!rec.scope)rec.scope="Personal";
@@ -497,18 +510,26 @@ function payBill(b){
   if(+b.amount)save("txns",newId(),{date:t,type:"out",amount:+b.amount,category:b.category||"Other",scope:b.scope||"Personal",note:b.name,billId:b.id});
   toast(rec.paid?T("{name} marked paid.",{name:b.name}):T("{name} marked paid. Next due {date}.",{name:b.name,date:fmtDate(rec.due)}));
 }
-function txnForm(x,type){
-  var isNew=!x;x=x||{type:type||"out",amount:"",date:today(),category:type==="in"?"Sales":"Other",scope:S.scope==="All"?"Personal":S.scope,note:""};
-  openSheet(isNew?(x.type==="in"?T("Add income"):T("Add spending")):T("Edit entry"),[
-    {id:"type",label:T("Money in or out"),type:"select",options:[["in",T("Money in")],["out",T("Money out")]]},
+function txnForm(x,type,scope){
+  var isNew=!x,sc=scopes();x=x||{type:type||"out",amount:"",date:today(),category:type==="in"?"Sales":"Other",scope:scope||(S.scope==="All"?"Personal":S.scope),note:""};
+  if(sc.indexOf(x.scope||"Personal")<0)sc.push(x.scope);
+  openSheet(isNew?(x.type==="in"?T("Money in"):T("Money spent")):T("Edit entry"),[
     {id:"amount",label:T("Amount"),type:"number",required:true},
-    {id:"date",label:"Date",type:"date",required:true},
+    {id:"scope",label:T("Which account"),type:"select",options:sc},
+    {id:"newscope",label:T("Or type a new account name"),type:"text"},
+    {id:"note",label:T("What was it"),type:"text"},
     {id:"category",label:"Category",type:"select",options:x.type==="in"?IN_CATS:outCats()},
-    {id:"scope",label:T("Personal or which business"),type:"text",list:scopes()},
-    {id:"note",label:T("What was it"),type:"text"}
-  ],x,function(o){var rec=Object.assign(strip(x),o);if(!rec.scope)rec.scope="Personal";save("txns",isNew?newId():x.id,rec)},
-  isNew?null:function(){remove("txns",x.id)});
+    {id:"date",label:"Date",type:"date",required:true},
+    {id:"type",label:T("Money in or out"),type:"select",options:[["in",T("Money in")],["out",T("Money out")]]}
+  ],Object.assign({scope:"Personal"},x,{newscope:""}),function(o){
+    var rec=Object.assign(strip(x),o),nw=(o.newscope||"").trim();delete rec.newscope;
+    if(nw){var ex=scopes().find(function(n){return n.toLowerCase()===nw.toLowerCase()});rec.scope=ex||nw;if(!ex)addAccount(nw)}
+    if(!rec.scope)rec.scope="Personal";
+    save("txns",isNew?newId():x.id,rec);
+  },isNew?null:function(){remove("txns",x.id)});
 }
+function addAccount(name){var st=settings(),list=((st&&st.businesses)||[]).slice();list.push(name);
+  save("priv","settings",Object.assign({kind:"settings",modules:mods()},strip(st||{}),{businesses:list}))}
 function entryForm(e,date){
   var isNew=!e;e=e||{title:"",date:date||today(),time:"",section:"Business",notes:"",_priv:false};
   var fields=[
@@ -571,7 +592,7 @@ $("view").addEventListener("click",function(e){
   else if(a==="edit-bill"){var bl=S.bills.find(function(x){return x.id===id});if(bl)billForm(bl)}
   else if(a==="pay"){var pb=S.bills.find(function(x){return x.id===id});if(pb)payBill(pb)}
   else if(a==="bill-filter"){S.billFilter=b.dataset.f;render()}
-  else if(a==="add-txn")txnForm(null,b.dataset.type);
+  else if(a==="add-txn")txnForm(null,b.dataset.type,b.dataset.scope);
   else if(a==="edit-txn"){var tx=S.txns.find(function(x){return x.id===id});if(tx)txnForm(tx)}
   else if(a==="scope"){S.scope=b.dataset.s;render()}
   else if(a==="money-prev"||a==="money-next"){S.moneyMonth=new Date(S.moneyMonth.getFullYear(),S.moneyMonth.getMonth()+(a==="money-next"?1:-1),1);render()}
