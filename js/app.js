@@ -14,6 +14,7 @@ var S={bills:[],txns:[],diary:[],priv:[],cash:[],cashBiz:"All",cashMonth:first(n
 var queues={};
 
 /* ---------- language and country ---------- */
+var VERSION="1.8",VERSION_DATE="2026-12-15"; /* keep in step with version.json and the ?v= on the script tags in index.html */
 var ALL_LANGS=[["en","English"],["ps","پښتو"],["fa","دری"],["ar","العربية"],["ur","اردو"]];
 var LANGS=[ALL_LANGS[0]]; /* English only for now. Use ALL_LANGS here to bring the others back. */
 var RTL={ps:1,fa:1,ar:1,ur:1};
@@ -111,6 +112,23 @@ function has(m){return mods().indexOf(m)>=0}
 function secs(){return has("ibadah")?SECTIONS:SECTIONS.filter(function(x){return x!=="Faith"})}
 function needsSetup(){return S.privLoaded&&!settings()}
 function langChips(){if(LANGS.length<2)return"";return'<div class="chips">'+LANGS.map(function(l){return'<button class="chip" aria-pressed="'+(LANG===l[0])+'" data-act="lang" data-l="'+l[0]+'" lang="'+l[0]+'">'+l[1]+'</button>'}).join("")+'</div>'}
+/* ---------- version ---------- */
+function checkVersion(){
+  S.latest=null;
+  fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():Promise.reject()}).then(function(j){S.latest=j&&j.version?String(j.version):"?"}).catch(function(){S.latest="?"}).then(function(){if(S.editMods||S.screen||needsSetup())render()});
+}
+function viewVersion(){
+  var st=S.latest===null?T("Checking for updates…"):S.latest==="?"?T("Could not check for updates. Check your connection."):S.latest===VERSION?T("You have the latest version."):T("Version {v} is available.",{v:S.latest});
+  var newer=S.latest&&S.latest!=="?"&&S.latest!==VERSION;
+  return'<section class="sec"><h2>'+T("About")+'</h2><div class="list"><div class="row'+(newer?" warn":"")+'">'+badge("shield")+'<div class="main"><span class="t">'+T("Tadbir version {v}",{v:VERSION})+'</span><span class="s">'+T("Updated {d}",{d:fmtDate(VERSION_DATE)})+" · "+esc(st)+'</span></div>'+
+    '<button class="btn small'+(newer?"":" ghost")+'" data-act="update-app">'+(newer?T("Update now"):T("Reload"))+'</button></div></div></section>';
+}
+function updateApp(){
+  var go=function(){location.replace(location.pathname+"?u="+Date.now()+(location.hash||""))};
+  var jobs=[];
+  try{if(window.caches)jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}))}catch(e){}
+  Promise.all(jobs).then(go,go);
+}
 function viewSetup(){
   if(!S.pick){S.pick={};(settings()?mods():["bills","money","diary"]).forEach(function(m){S.pick[m]=1})}
   return'<section class="sec"><h2>'+T("Choose what you want to use")+'</h2><p class="lead">'+T("Pick only the parts you need. You can change this any time with the button at the top right.")+'</p><div class="list">'+
@@ -119,6 +137,7 @@ function viewSetup(){
     '<div class="actions"><button class="btn" data-act="save-mods">'+T("Save")+'</button></div></section>'+
     (LANGS.length>1?'<section class="sec"><h2>'+T("Language")+'</h2>'+langChips()+'</section>':'')+
     '<section class="sec"><h2>'+T("Appearance")+'</h2><div class="chips">'+[["auto",T("Match my phone")],["light","Light"],["dark","Dark"]].map(function(t){return'<button class="chip" aria-pressed="'+(theme()===t[0])+'" data-act="theme" data-th="'+t[0]+'">'+esc(T(t[1]))+'</button>'}).join("")+'</div></section>'+
+    viewVersion()+
     (S.unlocked?'<section class="sec"><h2>'+T("Your account")+'</h2><div class="list"><div class="row"><div class="main"><span class="t">'+T("Download my data")+'</span><span class="s">'+T("A readable copy of everything you have entered")+'</span></div><button class="btn small ghost" data-act="export">'+T("Download")+'</button></div>'+
     '<div class="row"><div class="main"><span class="t">'+T("Sign out")+'</span><span class="s">'+T("Locks Tadbir on this device")+'</span></div><button class="btn small ghost" data-act="sign-out">'+T("Sign out")+'</button></div>'+
     '<div class="row"><div class="main"><span class="t">'+T("Delete my account")+'</span><span class="s">'+T("Removes your account and all of your data. This cannot be undone")+'</span></div><button class="btn small danger" data-act="delete-account">'+T("Delete")+'</button></div></div></section>':'');
@@ -581,7 +600,7 @@ $("view").addEventListener("click",function(e){
   else if(a==="edit-loan"||a==="pay-loan"){var ln=loans().find(function(x){return x.id===id});if(!ln)return;if(a==="edit-loan")loanForm(ln);else loanPayForm(ln)}
   else if(a==="day-note")noteForm(b.dataset.date);
 });
-$("gear").addEventListener("click",function(){S.editMods=!S.editMods;S.pick=null;render();window.scrollTo(0,0)});
+$("gear").addEventListener("click",function(){if(!S.editMods)checkVersion();S.editMods=!S.editMods;S.pick=null;render();window.scrollTo(0,0)});
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sheetCtx)closeSheet()});
 
 /* ---------- touch feedback ---------- */
@@ -633,7 +652,7 @@ function viewAuth(){
   else h+='<h2>'+T("Sign in")+'</h2><p class="lead">'+T("Your bills, money, diary and daily practice, encrypted so only you can read them.")+'</p>'+msg+'<form data-form="signin" class="auth" novalidate>'+
     authField("email","Email","email","email")+authField("password","Password","password","current-password")+
     '<button type="submit" class="btn">'+T("Sign in")+'</button></form><button class="btn ghost" data-act="go" data-s="signup">'+T("Create an account")+'</button><button class="linkbtn" data-act="go" data-s="forgot">'+T("Forgot your password?")+'</button>';
-  return h+'</section>';
+  return h+'</section><p class="ver">'+T("Tadbir version {v}",{v:VERSION})+" · "+T("Updated {d}",{d:fmtDate(VERSION_DATE)})+'</p>';
 }
 async function afterAuth(user,kek,email){
   S.uid=user.id;
@@ -715,6 +734,7 @@ $("view").addEventListener("click",async function(e){
   if(a==="go"){S.screen=b.dataset.s;S.authMsg="";render()}
   else if(a==="theme"){try{localStorage.setItem("tadbir-theme",b.dataset.th)}catch(x){toast(T("This browser cannot remember the theme."))}applyTheme();render()}
   else if(a==="lang"){try{localStorage.setItem("tadbir-lang",b.dataset.l)}catch(x){}if($("set-country"))S.pickCountry=$("set-country").value;applyLang();render()}
+  else if(a==="update-app"){b.disabled=true;updateApp()}
   else if(a==="reset-wipe"){
     if(!b.dataset.sure){b.dataset.sure="1";b.textContent=T("Tap again: without the code your saved data cannot be recovered and will be erased");return}
     S.resetMode="wipe";S.authMsg="";render()}
@@ -736,7 +756,7 @@ document.addEventListener("visibilitychange",function(){
 });
 
 /* ---------- start ---------- */
-applyTheme();applyLang();
+applyTheme();applyLang();checkVersion();
 var cfg=window.TADBIR_CONFIG||{};
 if(cfg.url&&cfg.key&&window.supabase&&window.TC){
   sb=window.supabase.createClient(cfg.url,cfg.key,{auth:{persistSession:false,autoRefreshToken:true,detectSessionInUrl:true}});

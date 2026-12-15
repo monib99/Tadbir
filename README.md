@@ -44,6 +44,12 @@ back to English. The Pashto, Arabic and Urdu wording should be reviewed by a nat
 Each user picks a country in settings. It sets the currency symbol and the list of bill types (the UK
 list includes road tax, MOT, PCN, HMRC and council tax; other countries get a general list).
 
+## Version number
+
+The app shows its version in settings and on the sign-in screen, and checks `version.json` to say whether
+a newer one is available. On every release, change the number in three places together: `VERSION` in
+`js/app.js`, `version.json`, and the `?v=` on the script tags in `index.html`.
+
 ## Setup
 
 1. Create a Supabase project and run `supabase/migrations/0001_init.sql` in it.
