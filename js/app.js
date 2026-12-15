@@ -6,7 +6,7 @@ var BILL_CATS=["Rent","Utilities","Insurance","Road tax","MOT","PCN / fine","HMR
 var OUT_CATS=BILL_CATS.concat(["Stock","Fuel","Food","Household","Wages paid"]);
 var IN_CATS=["Sales","Wages","Other income"];
 var REPEATS=[["none","One-off"],["weekly","Every week"],["monthly","Every month"],["quarterly","Every 3 months"],["yearly","Every year"]];
-var MODULES=[["bills","Bills and deadlines","Rent, insurance, road tax, fines and anything with a due date"],["money","Money","Income, spending and what is left each month"],["diary","Diary","Appointments, jobs, tasks and notes"],["cash","Cash book","Cash received and paid out for each business, and what you should still be holding"],["loans","Private loans","Money you have borrowed or lent. Only you can see it"],["ibadah","Ibadah","Daily prayers, Quran, a good deed, and Friday reminders"]];
+var MODULES=[["bills","Bills and deadlines","Rent, insurance, road tax, fines and anything with a due date"],["money","Money","Income, spending and what is left each month"],["diary","Diary","Appointments, jobs, tasks and notes"],["cash","Business money","For each business: money in, money spent, and what you should have left, all on one page"],["loans","Private loans","Money you have borrowed or lent. Only you can see it"],["ibadah","Ibadah","Daily prayers, Quran, a good deed, and Friday reminders"]];
 var DEFAULT_HABITS=[{id:"fajr",name:"Fajr"},{id:"dhuhr",name:"Dhuhr"},{id:"asr",name:"Asr"},{id:"maghrib",name:"Maghrib"},{id:"isha",name:"Isha"},{id:"quran",name:"Quran recitation"},{id:"good-deed",name:"A good deed"},{id:"kahf",name:"Surah Al-Kahf",days:[5]},{id:"sadaqah",name:"Sadaqah",days:[5]}];
 
 var S={bills:[],txns:[],diary:[],priv:[],cash:[],cashBiz:"All",cashMonth:first(new Date()),db:null,uid:null,view:"today",
@@ -156,13 +156,14 @@ function viewLoans(){
   return h;
 }
 /* ---------- cash book ---------- */
-function cashBizList(){var seen={},out=[];S.cash.forEach(function(x){var b=(x.biz||"").trim();if(b&&!seen[b.toLowerCase()]){seen[b.toLowerCase()]=1;out.push(b)}});return out.sort()}
+function cashBizList(){var seen={},out=[],st=settings();
+  ((st&&st.businesses)||[]).concat(S.cash.map(function(x){return x.biz})).forEach(function(n){var b=(n||"").trim();if(b&&!seen[b.toLowerCase()]){seen[b.toLowerCase()]=1;out.push(b)}});return out}
 function cashWhoList(){var seen={},out=[];S.cash.forEach(function(x){var w=(x.who||"").trim();if(w&&!seen[w.toLowerCase()]){seen[w.toLowerCase()]=1;out.push(w)}});return out.sort()}
 function sameBiz(x,b){return b==="All"||(x.biz||"").trim().toLowerCase()===b.toLowerCase()}
 function cashTotals(b){var t={inn:0,out:0,owe:0};S.cash.forEach(function(x){if(!sameBiz(x,b))return;var a=+x.amount||0;if(x.type==="in")t.inn+=a;else if(x.type==="owe")t.owe+=a;else t.out+=a});t.hand=t.inn-t.out;return t}
 function cashRow(x){
-  var title=x.who||x.what||T(x.type==="in"?"Cash received":x.type==="owe"?"I owe (not paid yet)":"Paid out");
-  var sub=[fmtDate(x.date),esc(x.biz||"")];if(x.who&&x.what)sub.push(esc(x.what));
+  var title=x.what||x.who||T(x.type==="in"?"Money in":x.type==="owe"?"I owe (not paid yet)":"Money spent");
+  var sub=[fmtDate(x.date),esc(x.biz||"")];if(x.who&&x.what)sub.push(esc(x.who));
   return'<div class="row '+(x.type==="owe"?"warn":"")+'">'+badge(x.type==="in"?"plus":x.type==="owe"?"alert":"wallet")+
     '<button class="main" data-act="edit-cash" data-id="'+esc(x.id)+'"><span class="t">'+esc(title)+'</span><span class="s">'+sub.filter(Boolean).join(" · ")+'</span>'+
     (x.type==="owe"?'<span><span class="pill warn">'+T("Not paid yet")+'</span></span>':'')+'</button>'+
@@ -170,47 +171,67 @@ function cashRow(x){
     (x.type==="owe"?'<button class="btn small" data-act="settle-cash" data-id="'+esc(x.id)+'">'+T("Paid now")+'</button>':'')+'</div></div>';
 }
 function cashTile(label,t){
-  return'<div class="tile'+(t.hand<0?" crit":"")+'"><span class="k">'+esc(label)+'</span><span class="v" data-count="'+t.hand+'">'+money(t.hand)+'</span><span class="n">'+(t.hand<0?T("You have paid out more than you received"):T("Cash you should be holding"))+'</span></div>';
+  return'<div class="tile'+(t.hand<0?" crit":"")+'"><span class="k">'+esc(label)+'</span><span class="v" data-count="'+t.hand+'">'+money(t.hand)+'</span><span class="n">'+(t.hand<0?T("You have spent more than came in"):T("What you should still have"))+'</span></div>';
+}
+function bizCard(x){
+  var bt=cashTotals(x);
+  var recent=S.cash.filter(function(e){return sameBiz(e,x)}).sort(function(a,c){return a.date<c.date?1:a.date>c.date?-1:0}).slice(0,4);
+  return'<section class="sec"><div class="list bizcard"><div class="bizhead'+(bt.hand<0?" neg":"")+'">'+
+    '<button class="main" data-act="cash-biz" data-s="'+esc(x)+'"><span class="t">'+esc(x)+'</span><span class="s">'+T("Left")+'</span><span class="bizleft" data-count="'+bt.hand+'">'+money(bt.hand)+'</span></button>'+
+    '<div class="bizsum"><div><b>'+money(bt.inn)+'</b><span>'+T("Money in")+'</span></div><div><b>'+money(bt.out)+'</b><span>'+T("Spent")+'</span></div>'+(bt.owe?'<div class="owe"><b>'+money(bt.owe)+'</b><span>'+T("I still owe")+'</span></div>':'')+'</div>'+
+    '<div class="actions"><button class="btn small" data-act="add-cash" data-type="in" data-biz="'+esc(x)+'">+ '+T("Money in")+'</button><button class="btn small ghost" data-act="add-cash" data-type="out" data-biz="'+esc(x)+'">− '+T("Spent")+'</button><button class="btn small ghost" data-act="add-cash" data-type="owe" data-biz="'+esc(x)+'">'+T("I owe")+'</button></div></div>'+
+    (recent.length?recent.map(cashRow).join("")+'<div class="row"><button class="linkbtn" style="padding:0;min-height:0" data-act="cash-biz" data-s="'+esc(x)+'">'+T("See everything for {name}",{name:x})+'</button></div>':'<div class="empty">'+T("Nothing recorded yet. Start with the money you received.")+'</div>')+
+    '</div></section>';
 }
 function viewCash(){
   var biz=cashBizList(),b=S.cashBiz;if(b!=="All"&&biz.indexOf(b)<0)b=S.cashBiz="All";
   var t=cashTotals(b),m=S.cashMonth;
-  var h='<section class="sec"><div class="sec-head"><h2>'+T("Cash book")+'</h2></div>';
-  if(!S.cash.length)return h+'<div class="list">'+emptyState("wallet",T("No cash entries yet"),T("Record cash you receive and every payout, with the business it belongs to, so you always know what you should be holding."),"add-cash",T("Cash received"),' data-type="in"')+'</div></section>';
-  h+='<div class="chips">'+["All"].concat(biz).map(function(x){return'<button class="chip" aria-pressed="'+(b===x)+'" data-act="cash-biz" data-s="'+esc(x)+'">'+esc(x==="All"?T("All businesses"):x)+'</button>'}).join("")+'</div>';
-  h+='<div class="tiles two">'+cashTile(b==="All"?T("Cash in hand"):b,t)+
-    '<div class="tile'+(t.owe?" crit":"")+'"><span class="k">'+T("I still owe")+'</span><span class="v">'+money(t.owe)+'</span><span class="n">'+(t.owe?T("Not paid yet"):T("Nothing owed"))+'</span></div></div>';
-  if(b==="All"&&biz.length>1)h+='<div class="list">'+biz.map(function(x){var bt=cashTotals(x);
-    return'<div class="row '+(bt.hand<0?"crit":"")+'">'+badge("building")+'<button class="main" data-act="cash-biz" data-s="'+esc(x)+'"><span class="t">'+esc(x)+'</span><span class="s">'+T("Received")+" "+money(bt.inn)+" · "+T("Paid out")+" "+money(bt.out)+(bt.owe?" · "+T("I still owe")+" "+money(bt.owe):"")+'</span></button><div class="rcol"><span class="amt">'+money(bt.hand)+'</span></div></div>'}).join("")+'</div>';
-  h+='<div class="actions"><button class="btn" data-act="add-cash" data-type="out">'+T("Paid out")+'</button><button class="btn ghost" data-act="add-cash" data-type="in">'+T("Cash received")+'</button><button class="btn ghost" data-act="add-cash" data-type="owe">'+T("I owe")+'</button></div></section>';
+  var head='<section class="sec"><div class="sec-head"><h2>'+T("Business money")+'</h2><button class="btn small ghost" data-act="add-biz">'+T("Add a business")+'</button></div>';
+  if(!biz.length)return head+'<div class="list">'+emptyState("building",T("Add your first business"),T("Each business gets its own record of money in, money spent, and what you should have left. They all sit on this one page."),"add-biz",T("Add a business"))+'</div></section>';
+  head+='<div class="chips">'+["All"].concat(biz).map(function(x){return'<button class="chip" aria-pressed="'+(b===x)+'" data-act="cash-biz" data-s="'+esc(x)+'">'+esc(x==="All"?T("All businesses"):x)+'</button>'}).join("")+'</div>';
+  if(b==="All"){
+    var h=head+(biz.length>1?'<div class="tiles two">'+cashTile(T("Left in total"),t)+'<div class="tile'+(t.owe?" crit":"")+'"><span class="k">'+T("I still owe")+'</span><span class="v">'+money(t.owe)+'</span><span class="n">'+(t.owe?T("Not paid yet"):T("Nothing owed"))+'</span></div></div>':'')+'</section>';
+    return h+biz.map(bizCard).join("");
+  }
+  var h2=head+'<div class="tiles two">'+cashTile(b,t)+
+    '<div class="tile'+(t.owe?" crit":"")+'"><span class="k">'+T("I still owe")+'</span><span class="v">'+money(t.owe)+'</span><span class="n">'+(t.owe?T("Not paid yet"):T("Nothing owed"))+'</span></div></div>'+
+    '<div class="actions"><button class="btn" data-act="add-cash" data-type="in" data-biz="'+esc(b)+'">+ '+T("Money in")+'</button><button class="btn ghost" data-act="add-cash" data-type="out" data-biz="'+esc(b)+'">− '+T("Spent")+'</button><button class="btn ghost" data-act="add-cash" data-type="owe" data-biz="'+esc(b)+'">'+T("I owe")+'</button></div></section>';
   var owed=S.cash.filter(function(x){return x.type==="owe"&&sameBiz(x,b)}).sort(function(a,c){return a.date<c.date?-1:1});
-  if(owed.length)h+='<section class="sec"><div class="sec-head"><h2>'+T("Still to pay")+'</h2><span class="pill warn">'+money(t.owe)+'</span></div><div class="list">'+owed.map(cashRow).join("")+'</div></section>';
+  if(owed.length)h2+='<section class="sec"><div class="sec-head"><h2>'+T("Still to pay")+'</h2><span class="pill warn">'+money(t.owe)+'</span></div><div class="list">'+owed.map(cashRow).join("")+'</div></section>';
   var rows=S.cash.filter(function(x){return x.type!=="owe"&&sameBiz(x,b)&&inMonth(x.date,m)}).sort(function(a,c){return a.date<c.date?1:a.date>c.date?-1:0});
   var mi=0,mo=0,who={};rows.forEach(function(x){var a=+x.amount||0;if(x.type==="in")mi+=a;else{mo+=a;var k=x.who||x.what||T("Other");who[k]=(who[k]||0)+a}});
-  h+='<section class="sec"><div class="sec-head"><h2>'+T("Day by day")+'</h2><div class="monthnav"><button class="iconbtn" data-act="cash-prev" aria-label="'+T("Previous month")+'">‹</button><b>'+esc(monthLabel(m))+'</b><button class="iconbtn" data-act="cash-next" aria-label="'+T("Next month")+'">›</button></div></div>'+
-    '<div class="tiles two"><div class="tile"><span class="k">'+T("Received")+'</span><span class="v">'+money(mi)+'</span></div><div class="tile"><span class="k">'+T("Paid out")+'</span><span class="v">'+money(mo)+'</span></div></div>';
+  h2+='<section class="sec"><div class="sec-head"><h2>'+T("Day by day")+'</h2><div class="monthnav"><button class="iconbtn" data-act="cash-prev" aria-label="'+T("Previous month")+'">‹</button><b>'+esc(monthLabel(m))+'</b><button class="iconbtn" data-act="cash-next" aria-label="'+T("Next month")+'">›</button></div></div>'+
+    '<div class="tiles two"><div class="tile"><span class="k">'+T("Money in")+'</span><span class="v">'+money(mi)+'</span></div><div class="tile"><span class="k">'+T("Spent")+'</span><span class="v">'+money(mo)+'</span></div></div>';
   if(rows.length){var day="",list="";rows.forEach(function(x){
       if(x.date!==day){day=x.date;var dt=0;rows.forEach(function(y){if(y.date===day&&y.type!=="in")dt+=+y.amount||0});
-        list+='<div class="row dayhead"><div class="main"><span class="s">'+esc(fmtDate(day,true))+'</span></div><span class="s">'+T("Paid out")+" "+money(dt)+'</span></div>'}
+        list+='<div class="row dayhead"><div class="main"><span class="s">'+esc(fmtDate(day,true))+'</span></div><span class="s">'+T("Spent")+" "+money(dt)+'</span></div>'}
       list+=cashRow(x)});
-    h+='<div class="list">'+list+'</div>';
-  }else h+='<div class="list"><div class="empty">'+T("Nothing recorded for this month.")+'</div></div>';
-  h+='</section>';
+    h2+='<div class="list">'+list+'</div>';
+  }else h2+='<div class="list"><div class="empty">'+T("Nothing recorded for this month.")+'</div></div>';
+  h2+='</section>';
   var wl=Object.keys(who).map(function(k){return[k,who[k]]}).sort(function(a,c){return c[1]-a[1]}).slice(0,8);
-  if(wl.length)h+='<section class="sec"><h2>'+T("Where the cash went")+'</h2><div class="list">'+wl.map(function(w){return'<div class="row">'+badge("users")+'<div class="main"><span class="t">'+esc(w[0])+'</span></div><span class="amt">'+money(w[1])+'</span></div>'}).join("")+'</div></section>';
-  return h;
+  if(wl.length)h2+='<section class="sec"><h2>'+T("Where the money went")+'</h2><div class="list">'+wl.map(function(w){return'<div class="row">'+badge("users")+'<div class="main"><span class="t">'+esc(w[0])+'</span></div><span class="amt">'+money(w[1])+'</span></div>'}).join("")+'</div></section>';
+  return h2;
 }
-function cashForm(x,type){
-  var isNew=!x;x=x||{type:type||"out",amount:"",biz:S.cashBiz==="All"?(cashBizList().length===1?cashBizList()[0]:""):S.cashBiz,who:"",what:"",date:today()};
-  openSheet(isNew?T("Add cash entry"):T("Edit cash entry"),[
-    {id:"type",label:T("What happened"),type:"select",options:[["out",T("Paid out")],["in",T("Cash received")],["owe",T("I owe (not paid yet)")]]},
+function cashForm(x,type,biz){
+  var isNew=!x,bl=cashBizList();x=x||{type:type||"out",amount:"",biz:biz||(S.cashBiz==="All"?(bl.length===1?bl[0]:""):S.cashBiz),who:"",what:"",date:today()};
+  openSheet(isNew?(x.type==="in"?T("Money in"):x.type==="owe"?T("I owe (not paid yet)"):T("Money spent"))+(x.biz?" · "+x.biz:""):T("Edit entry"),[
     {id:"amount",label:"Amount",type:"number",required:true},
-    {id:"biz",label:T("Which business"),type:"text",list:cashBizList(),required:true},
-    {id:"who",label:T("Who (paid to or received from)"),type:"text",list:cashWhoList()},
-    {id:"what",label:T("What for"),type:"text"},
+    {id:"what",label:x.type==="in"?T("Where it came from"):T("What it was for"),type:"text"},
+    {id:"who",label:x.type==="in"?T("Who gave it (optional)"):T("Who it went to (optional)"),type:"text",list:cashWhoList()},
+    {id:"biz",label:T("Which business"),type:"select",options:bl.length?bl:[x.biz||""]},
+    {id:"type",label:T("What happened"),type:"select",options:[["in",T("Money in")],["out",T("Money spent")],["owe",T("I owe (not paid yet)")]]},
     {id:"date",label:"Date",type:"date",required:true}
   ],x,function(o){var rec=Object.assign(strip(x),o);save("cash",isNew?newId():x.id,rec)},
   isNew?null:function(){remove("cash",x.id)});
+}
+function bizForm(){
+  openSheet(T("Add a business"),[{id:"name",label:T("Business name"),type:"text",required:true}],{name:""},function(o){
+    var st=settings(),list=((st&&st.businesses)||[]).slice();
+    if(cashBizList().some(function(n){return n.toLowerCase()===o.name.toLowerCase()})){toast(T("You already have a business with that name."));return}
+    list.push(o.name);
+    save("priv","settings",Object.assign({kind:"settings",modules:mods()},strip(st||{}),{businesses:list}));
+  });
 }
 
 /* ---------- icons, empty states, charts ---------- */
@@ -307,8 +328,8 @@ function viewToday(){
     var tm=entriesOn(addDays(t,1));
     if(tm.length)h+='<section class="sec"><h2>'+T("Tomorrow")+'</h2><div class="list">'+tm.map(function(e){return entryRow(e)}).join("")+'</div></section>';
   }
-  if(has("cash")&&S.cash.length){var cb=cashBizList(),ct=cashTotals("All");
-    h+='<section class="sec"><div class="sec-head"><h2>'+T("Cash in hand")+'</h2><a class="btn small ghost" href="#cash" style="text-decoration:none;display:inline-flex;align-items:center">'+T("Cash book")+'</a></div><div class="list">'+
+  if(has("cash")&&cashBizList().length){var cb=cashBizList(),ct=cashTotals("All");
+    h+='<section class="sec"><div class="sec-head"><h2>'+T("Business money")+'</h2><a class="btn small ghost" href="#cash" style="text-decoration:none;display:inline-flex;align-items:center">'+T("Open")+'</a></div><div class="list">'+
       cb.map(function(x){var bt=cashTotals(x);return'<div class="row '+(bt.hand<0?"crit":"")+'">'+badge("building")+'<div class="main"><span class="t">'+esc(x)+'</span>'+(bt.owe?'<span class="s">'+T("I still owe")+" "+money(bt.owe)+'</span>':'')+'</div><span class="amt">'+money(bt.hand)+'</span></div>'}).join("")+'</div></section>'}
   if(has("ibadah"))h+=checklist(t);
   return h;
@@ -550,9 +571,10 @@ $("view").addEventListener("click",function(e){
     var rec={kind:"settings",modules:list,country:$("set-country")?$("set-country").value:country()[0]};S.pickCountry=null;S.priv=S.priv.filter(function(x){return x.id!=="settings"}).concat([Object.assign({id:"settings"},rec)]);
     S.editMods=false;S.pick=null;save("priv","settings",rec);render();window.scrollTo(0,0)}
   else if(a==="edit-habits")habitsForm();
-  else if(a==="add-cash")cashForm(null,b.dataset.type);
+  else if(a==="add-cash")cashForm(null,b.dataset.type,b.dataset.biz);
+  else if(a==="add-biz")bizForm();
   else if(a==="edit-cash"){var cx=S.cash.find(function(x){return x.id===id});if(cx)cashForm(cx)}
-  else if(a==="settle-cash"){var so=S.cash.find(function(x){return x.id===id});if(so){var sr=strip(so);sr.type="out";sr.owedSince=so.date;sr.date=today();save("cash",so.id,sr);toast(T("Marked as paid from cash today."))}}
+  else if(a==="settle-cash"){var so=S.cash.find(function(x){return x.id===id});if(so){var sr=strip(so);sr.type="out";sr.owedSince=so.date;sr.date=today();save("cash",so.id,sr);toast(T("Marked as paid today."))}}
   else if(a==="cash-biz"){S.cashBiz=b.dataset.s;render()}
   else if(a==="cash-prev"||a==="cash-next"){S.cashMonth=new Date(S.cashMonth.getFullYear(),S.cashMonth.getMonth()+(a==="cash-next"?1:-1),1);render()}
   else if(a==="add-loan")loanForm();

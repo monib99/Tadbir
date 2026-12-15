@@ -28,12 +28,12 @@ Supabase, but **everything a user enters is encrypted on their own device before
 
 Code: `js/crypto.js` (encryption), `js/app.js` (app and accounts), `supabase/migrations` (database).
 
-## Cash book
+## Business money
 
-An optional section for people who handle cash for one or more businesses. Each entry is cash received,
-cash paid out, or an amount owed but not yet paid, tagged with the business, who it went to and what for.
-It shows the cash that should still be in hand per business, what is still owed, a day-by-day list and
-where the cash went. Cash entries are separate from the Money section and are not counted there.
+An optional section for people who run more than one business. Each business gets its own card on one
+page, showing money in, money spent, what should be left, and anything still owed, with its latest
+entries underneath. Tapping a business opens its day-by-day record and where the money went. These
+entries are separate from the Money section and are not counted there.
 
 ## Languages and countries
 
