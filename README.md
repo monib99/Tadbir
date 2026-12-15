@@ -37,8 +37,8 @@ where the cash went. Cash entries are separate from the Money section and are no
 
 ## Languages and countries
 
-The interface is available in English, Pashto, Dari (Afghan Persian), Arabic and Urdu, with right-to-left layout
-for the last four. Translations live in `js/i18n.js`, one row per phrase; a phrase missing there falls
+The app currently shows English only. Pashto, Dari (Afghan Persian), Arabic and Urdu are translated and
+support right-to-left layout, but are switched off: set `LANGS` to `ALL_LANGS` in `js/app.js` to bring them back. Translations live in `js/i18n.js`, one row per phrase; a phrase missing there falls
 back to English. The Pashto, Arabic and Urdu wording should be reviewed by a native speaker before launch.
 
 Each user picks a country in settings. It sets the currency symbol and the list of bill types (the UK

@@ -14,7 +14,8 @@ var S={bills:[],txns:[],diary:[],priv:[],cash:[],cashBiz:"All",cashMonth:first(n
 var queues={};
 
 /* ---------- language and country ---------- */
-var LANGS=[["en","English"],["ps","پښتو"],["fa","دری"],["ar","العربية"],["ur","اردو"]];
+var ALL_LANGS=[["en","English"],["ps","پښتو"],["fa","دری"],["ar","العربية"],["ur","اردو"]];
+var LANGS=[ALL_LANGS[0]]; /* English only for now. Use ALL_LANGS here to bring the others back. */
 var RTL={ps:1,fa:1,ar:1,ur:1};
 var COUNTRIES=[["GB","United Kingdom","£"],["AF","Afghanistan","؋"],["PK","Pakistan","Rs "],["IR","Iran","IRR "],["AE","United Arab Emirates","AED "],["SA","Saudi Arabia","SAR "],["QA","Qatar","QAR "],["TR","Türkiye","₺"],["DE","Germany","€"],["FR","France","€"],["NL","Netherlands","€"],["SE","Sweden","kr "],["US","United States","$"],["CA","Canada","$"],["AU","Australia","$"],["IN","India","₹"],["XX","Another country",""]];
 var GENERIC_BILL_CATS=["Rent","Utilities","Insurance","Vehicle tax","Vehicle test","Fine","Tax","Loan / finance","Subscription","Other"];
@@ -109,14 +110,14 @@ function mods(){var st=settings();return st&&Array.isArray(st.modules)?st.module
 function has(m){return mods().indexOf(m)>=0}
 function secs(){return has("ibadah")?SECTIONS:SECTIONS.filter(function(x){return x!=="Faith"})}
 function needsSetup(){return S.privLoaded&&!settings()}
-function langChips(){return'<div class="chips">'+LANGS.map(function(l){return'<button class="chip" aria-pressed="'+(LANG===l[0])+'" data-act="lang" data-l="'+l[0]+'" lang="'+l[0]+'">'+l[1]+'</button>'}).join("")+'</div>'}
+function langChips(){if(LANGS.length<2)return"";return'<div class="chips">'+LANGS.map(function(l){return'<button class="chip" aria-pressed="'+(LANG===l[0])+'" data-act="lang" data-l="'+l[0]+'" lang="'+l[0]+'">'+l[1]+'</button>'}).join("")+'</div>'}
 function viewSetup(){
   if(!S.pick){S.pick={};(settings()?mods():["bills","money","diary"]).forEach(function(m){S.pick[m]=1})}
   return'<section class="sec"><h2>'+T("Choose what you want to use")+'</h2><p class="lead">'+T("Pick only the parts you need. You can change this any time with the button at the top right.")+'</p><div class="list">'+
     MODULES.map(function(m){var on=!!S.pick[m[0]];return'<div class="row"><button class="check" aria-pressed="'+on+'" aria-label="'+esc(T(m[1]))+'" data-act="toggle-mod" data-id="'+m[0]+'"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>'+badge(MOD_ICON[m[0]])+'<div class="main"><span class="t">'+esc(T(m[1]))+(m[0]==="ibadah"&&LANG==="en"?'<span class="ar-s" lang="ar" dir="rtl">عبادة</span>':'')+'</span><span class="s">'+esc(T(m[2]))+'</span></div></div>'}).join("")+
     '</div><label class="field" for="set-country">'+T("Country")+'<select id="set-country">'+COUNTRIES.map(function(c){return'<option value="'+c[0]+'"'+(c[0]===(S.pickCountry||country()[0])?" selected":"")+'>'+esc(T(c[1]))+(c[2]?" ("+esc(c[2].trim())+")":"")+'</option>'}).join("")+'</select></label>'+
     '<div class="actions"><button class="btn" data-act="save-mods">'+T("Save")+'</button></div></section>'+
-    '<section class="sec"><h2>'+T("Language")+'</h2>'+langChips()+'</section>'+
+    (LANGS.length>1?'<section class="sec"><h2>'+T("Language")+'</h2>'+langChips()+'</section>':'')+
     '<section class="sec"><h2>'+T("Appearance")+'</h2><div class="chips">'+[["auto",T("Match my phone")],["light","Light"],["dark","Dark"]].map(function(t){return'<button class="chip" aria-pressed="'+(theme()===t[0])+'" data-act="theme" data-th="'+t[0]+'">'+esc(T(t[1]))+'</button>'}).join("")+'</div></section>'+
     (S.unlocked?'<section class="sec"><h2>'+T("Your account")+'</h2><div class="list"><div class="row"><div class="main"><span class="t">'+T("Download my data")+'</span><span class="s">'+T("A readable copy of everything you have entered")+'</span></div><button class="btn small ghost" data-act="export">'+T("Download")+'</button></div>'+
     '<div class="row"><div class="main"><span class="t">'+T("Sign out")+'</span><span class="s">'+T("Locks Tadbir on this device")+'</span></div><button class="btn small ghost" data-act="sign-out">'+T("Sign out")+'</button></div>'+
@@ -169,7 +170,7 @@ function cashRow(x){
     (x.type==="owe"?'<button class="btn small" data-act="settle-cash" data-id="'+esc(x.id)+'">'+T("Paid now")+'</button>':'')+'</div></div>';
 }
 function cashTile(label,t){
-  return'<div class="tile'+(t.hand<0?" crit":"")+'"><span class="k">'+esc(label)+'</span><span class="v">'+money(t.hand)+'</span><span class="n">'+(t.hand<0?T("You have paid out more than you received"):T("Cash you should be holding"))+'</span></div>';
+  return'<div class="tile'+(t.hand<0?" crit":"")+'"><span class="k">'+esc(label)+'</span><span class="v" data-count="'+t.hand+'">'+money(t.hand)+'</span><span class="n">'+(t.hand<0?T("You have paid out more than you received"):T("Cash you should be holding"))+'</span></div>';
 }
 function viewCash(){
   var biz=cashBizList(),b=S.cashBiz;if(b!=="All"&&biz.indexOf(b)<0)b=S.cashBiz="All";
@@ -254,6 +255,7 @@ function trend(m,scope){
     '<text x="2" y="'+(top-5)+'" class="tr-l">'+esc(money(Math.round(max)))+'</text>'+bars+'</svg></div></section>';
 }
 
+var WAVES='<svg class="waves" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path class="w1" d="M0 60C100 20 200 20 300 60C400 100 500 100 600 60C700 20 800 20 900 60C1000 100 1100 100 1200 60V120H0Z"/><path class="w2" d="M0 76C100 46 200 46 300 76C400 106 500 106 600 76C700 46 800 46 900 76C1000 106 1100 106 1200 76V120H0Z"/></svg>';
 /* ---------- row builders ---------- */
 function billRow(b){var st=billStatus(b);
   var sub=[esc(T(b.category||"Bill")),esc(T(b.scope||"Personal"))];
@@ -285,13 +287,13 @@ function viewToday(){
     var m=first(new Date()),inn=0,out=0;
     S.txns.forEach(function(x){if(inMonth(x.date,m)){if(x.type==="in")inn+=+x.amount||0;else out+=+x.amount||0}});
     var pct=inn?Math.min(100,Math.round(100*out/inn)):0;
-    h+='<div class="hero"><span class="k">'+greet+' · '+esc(monthLabel(m))+'</span>'+
-      '<span class="big">'+money(inn-out)+'</span><span class="cap">'+(inn||out?T("left over this month"):T("Add your income and spending to see what you keep"))+'</span>'+
+    h+='<div class="hero">'+WAVES+'<span class="k">'+greet+' · '+esc(monthLabel(m))+'</span>'+
+      '<span class="big" data-count="'+(inn-out)+'">'+money(inn-out)+'</span><span class="cap">'+(inn||out?T("left over this month"):T("Add your income and spending to see what you keep"))+'</span>'+
       '<div class="meter"><i style="width:'+pct+'%"></i></div>'+
       '<div class="split"><div><b>'+money(inn)+'</b><span>'+T("In")+'</span></div><div><b>'+money(out)+'</b><span>'+T("Out")+'</span></div>'+(inn?'<div><b>'+pct+'%</b><span>'+T("of income spent")+'</span></div>':'')+'</div></div>';
   }else h+='<p class="lead">'+greet+'</p>';
   if(has("bills"))h+='<div class="tiles two"><div class="tile'+(overdue.length?" crit":"")+'"><span class="k">'+T("Overdue")+'</span><span class="v">'+overdue.length+'</span><span class="n">'+(overdue.length?T("Pay these first"):T("Nothing late"))+'</span></div>'+
-    '<div class="tile"><span class="k">'+T("Due in 7 days")+'</span><span class="v">'+money(soonSum)+'</span><span class="n">'+(soon.length===1?T("1 payment"):T("{n} payments",{n:soon.length}))+'</span></div></div>';
+    '<div class="tile"><span class="k">'+T("Due in 7 days")+'</span><span class="v" data-count="'+soonSum+'">'+money(soonSum)+'</span><span class="n">'+(soon.length===1?T("1 payment"):T("{n} payments",{n:soon.length}))+'</span></div></div>';
   h+='</section>';
   var attention=overdue.concat(soon);
   if(has("bills")||dueLoans.length)h+='<section class="sec"><div class="sec-head"><h2>'+T("Payments needing attention")+'</h2>'+(has("bills")?'<button class="btn small ghost" data-act="add-bill">'+T("Add bill")+'</button>':'')+'</div><div class="list">'+
@@ -570,7 +572,15 @@ document.addEventListener("pointerdown",function(e){
 });
 
 /* ---------- routing ---------- */
-function route(){var h=(location.hash||"").replace("#","");S.view=["today","bills","money","diary","cash","loans"].indexOf(h)>=0?h:"today";render();window.scrollTo(0,0);var v=$("view");v.classList.remove("enter");void v.offsetWidth;v.classList.add("enter")}
+function countUp(){
+  if(window.matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+  document.querySelectorAll("#view [data-count]").forEach(function(el){
+    var to=+el.dataset.count,t0=null,d=750;if(!isFinite(to)||Math.abs(to)<1)return;
+    function step(now){if(!el.isConnected)return;if(t0===null)t0=now;var p=Math.min(1,(now-t0)/d),e=1-Math.pow(1-p,3);el.textContent=money(p<1?Math.round(to*e):to);if(p<1)requestAnimationFrame(step)}
+    requestAnimationFrame(step);
+  });
+}
+function route(){var h=(location.hash||"").replace("#","");S.view=["today","bills","money","diary","cash","loans"].indexOf(h)>=0?h:"today";render();window.scrollTo(0,0);var v=$("view");v.classList.remove("enter");void v.offsetWidth;v.classList.add("enter");countUp()}
 window.addEventListener("hashchange",route);
 
 /* ---------- accounts ---------- */
@@ -582,7 +592,7 @@ function viewAuth(){
   if(sc==="code")return'<section class="sec"><h2>'+T("Save your recovery code")+'</h2><p class="lead">'+T("Your data is encrypted with your password before it leaves this device, so nobody at Tadbir can read it or reset your password for you. If you forget your password, this code is the only way to get your data back. Write it down or keep it in a password manager.")+'</p>'+
     '<div class="list"><div class="row"><div class="main"><span class="t code">'+esc(S.recoveryCode)+'</span></div><button class="btn small ghost" data-act="copy-code">'+T("Copy")+'</button></div></div>'+
     '<div class="actions"><button class="btn" data-act="code-saved">'+T("I have saved it")+'</button></div></section>';
-  var h=(sc==="signin"||sc==="signup"||!sc?langChips()+'<div class="welcome"><img class="w-logo" src="icons/logo.jpg" alt="Tadbir تدبیر" width="148" height="148"><p class="w-tag">'+T("Bills, money, diary and daily practice, kept in order in one calm place.")+'</p>'+
+  var h=(sc==="signin"||sc==="signup"||!sc?langChips()+'<div class="welcome">'+WAVES+'<img class="w-logo" src="icons/logo.jpg" alt="Tadbir تدبیر" width="148" height="148"><p class="w-tag">'+T("Bills, money, diary and daily practice, kept in order in one calm place.")+'</p>'+
     '<ul><li>'+icon("lock")+'<span>'+T("Encrypted on your phone before anything is saved")+'</span></li><li>'+icon("sliders")+'<span>'+T("Use only the sections you need")+'</span></li><li>'+icon("bell")+'<span>'+T("See what is due before it is late")+'</span></li></ul></div>':'')+'<section class="sec auth card">';
   if(sc==="signup")h+='<h2>'+T("Create your account")+'</h2><p class="lead">'+T("Everything you enter is encrypted on your device. Only you can read it.")+'</p>'+msg+'<form data-form="signup" class="auth" novalidate>'+
     authField("email","Email","email","email")+authField("password",T("Password (10 characters or more)"),"password","new-password")+authField("password2",T("Password again"),"password","new-password")+
